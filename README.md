@@ -37,6 +37,7 @@ It belongs only in Railway's backend environment.
 
 1. Create a Railway project from the GitHub repository.
 2. Set the service root directory to `backend` (the start command is `npm start`).
+   The API requires Node.js 22 or later.
 3. Add these Railway variables:
 
    | Variable | Value |
