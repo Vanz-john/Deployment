@@ -25,6 +25,30 @@ class ApiService {
         .toList();
   }
 
+  Future<Announcement> createAnnouncement(Map<String, dynamic> data) async {
+    final response = await _dio.post(ApiConstants.announcements, data: data);
+    return Announcement.fromJson(
+      Map<String, dynamic>.from(response.data['data'] as Map),
+    );
+  }
+
+  Future<Announcement> updateAnnouncement(
+    int id,
+    Map<String, dynamic> data,
+  ) async {
+    final response = await _dio.put(
+      '${ApiConstants.announcements}/$id',
+      data: data,
+    );
+    return Announcement.fromJson(
+      Map<String, dynamic>.from(response.data['data'] as Map),
+    );
+  }
+
+  Future<void> deleteAnnouncement(int id) async {
+    await _dio.delete('${ApiConstants.announcements}/$id');
+  }
+
   Future<List<Event>> getEvents({String? category, String? status}) async {
     final response = await _dio.get(
       ApiConstants.events,
@@ -36,6 +60,24 @@ class ApiService {
     return (response.data as List)
         .map((item) => Event.fromJson(item as Map<String, dynamic>))
         .toList();
+  }
+
+  Future<Event> createEvent(Map<String, dynamic> data) async {
+    final response = await _dio.post(ApiConstants.events, data: data);
+    return Event.fromJson(
+      Map<String, dynamic>.from(response.data['data'] as Map),
+    );
+  }
+
+  Future<Event> updateEvent(int id, Map<String, dynamic> data) async {
+    final response = await _dio.put('${ApiConstants.events}/$id', data: data);
+    return Event.fromJson(
+      Map<String, dynamic>.from(response.data['data'] as Map),
+    );
+  }
+
+  Future<void> deleteEvent(int id) async {
+    await _dio.delete('${ApiConstants.events}/$id');
   }
 
   Future<Map<String, dynamic>> rsvpToEvent(int eventId) async {
@@ -65,5 +107,41 @@ class ApiService {
 
   Future<void> deleteNotification(int notificationId) async {
     await _dio.delete('${ApiConstants.notifications}/$notificationId');
+  }
+
+  Future<List<Map<String, dynamic>>> getNotificationBroadcasts() async {
+    final response = await _dio.get('/admin/notifications');
+    return (response.data as List)
+        .map((item) => Map<String, dynamic>.from(item as Map))
+        .toList();
+  }
+
+  Future<Map<String, dynamic>> createNotificationBroadcast(
+    Map<String, dynamic> data,
+  ) async {
+    final response = await _dio.post('/admin/notifications', data: data);
+    return Map<String, dynamic>.from(response.data['data'] as Map);
+  }
+
+  Future<void> updateNotificationBroadcast(
+    String id,
+    Map<String, dynamic> data,
+  ) async {
+    await _dio.put('/admin/notifications/$id', data: data);
+  }
+
+  Future<void> deleteNotificationBroadcast(String id) async {
+    await _dio.delete('/admin/notifications/$id');
+  }
+
+  Future<List<Map<String, dynamic>>> getChatbotMessages() async {
+    final response = await _dio.get('/chatbot/messages');
+    return (response.data as List)
+        .map((item) => Map<String, dynamic>.from(item as Map))
+        .toList();
+  }
+
+  Future<void> deleteChatbotMessage(int id) async {
+    await _dio.delete('/chatbot/messages/$id');
   }
 }

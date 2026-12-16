@@ -10,8 +10,13 @@ before(() => {
     allowedOrigins: ['http://localhost:5000'],
     authClient: {
       auth: {
-        getUser: async (token) => token === 'student-token'
-          ? { data: { user: { id: 'student-1' } }, error: null }
+        getUser: async (token) => ['student-token', 'admin-token'].includes(token)
+          ? {
+            data: {
+              user: { id: token === 'admin-token' ? 'admin-1' : 'student-1' },
+            },
+            error: null,
+          }
           : { data: { user: null }, error: new Error('Invalid token') },
         signUp: async ({ options }) => {
           assert.equal(options.data.role, 'student');
@@ -27,21 +32,28 @@ before(() => {
     },
     adminClient: {
       from(table) {
-        assert.equal(table, 'profiles');
-        return {
+        if (table !== 'profiles') throw new Error(`Unexpected table: ${table}`);
+        const profile = table === 'profiles' ? {
           select() { return this; },
-          eq() { return this; },
-          single: async () => ({
-            data: {
-              id: 'student-1',
-              name: 'Test Student',
-              email: 'student@example.com',
-              role: 'student',
-              student_id: null,
-            },
-            error: null,
-          }),
-        };
+          eq(_column, id) {
+            this.userId = id;
+            return this;
+          },
+          single: async function () {
+            const isAdmin = this.userId === 'admin-1';
+            return {
+              data: {
+                id: this.userId,
+                name: isAdmin ? 'Test Admin' : 'Test Student',
+                email: isAdmin ? 'admin@example.com' : 'student@example.com',
+                role: isAdmin ? 'admin' : 'student',
+                student_id: null,
+              },
+              error: null,
+            };
+          },
+        } : null;
+        return profile;
       },
     },
   });
@@ -89,4 +101,25 @@ test('student accounts cannot access the admin student directory', async () => {
     .set('Authorization', 'Bearer student-token');
   assert.equal(response.status, 403);
   assert.equal(response.body.message, 'Administrator access is required.');
+});
+
+test('student accounts cannot create or modify shared content', async () => {
+  const requests = [
+    request(app).post('/api/v1/announcements').send({}),
+    request(app).put('/api/v1/announcements/1').send({}),
+    request(app).delete('/api/v1/announcements/1'),
+    request(app).post('/api/v1/events').send({}),
+    request(app).put('/api/v1/events/1').send({}),
+    request(app).delete('/api/v1/events/1'),
+    request(app).get('/api/v1/admin/notifications'),
+    request(app).post('/api/v1/admin/notifications').send({}),
+    request(app).put('/api/v1/admin/notifications/broadcast-1').send({}),
+    request(app).delete('/api/v1/admin/notifications/broadcast-1'),
+    request(app).delete('/api/v1/notifications/1'),
+  ];
+  const responses = await Promise.all(
+    requests.map((requestPromise) =>
+      requestPromise.set('Authorization', 'Bearer student-token')),
+  );
+  assert.deepEqual(responses.map((response) => response.status), Array(11).fill(403));
 });

@@ -8,6 +8,8 @@ import '../features/students/presentation/providers/student_provider.dart';
 import '../screens/login_screen.dart';
 import '../screens/register_screen.dart';
 import '../screens/home_screen.dart';
+import '../screens/admin_dashboard_screen.dart';
+import '../screens/chatbot_history_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
@@ -22,8 +24,16 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, __) => const RegisterScreen(),
       ),
       GoRoute(
+        path: '/admin',
+        builder: (_, __) => const AdminDashboardScreen(),
+      ),
+      GoRoute(
         path: '/home',
         builder: (_, __) => const HomeScreen(),
+      ),
+      GoRoute(
+        path: '/chatbot/history',
+        builder: (_, __) => const ChatbotHistoryScreen(),
       ),
       GoRoute(
         path: '/students',

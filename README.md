@@ -7,8 +7,9 @@ Supabase Postgres database with Supabase Auth.
 
 - `lib/`: Flutter web and mobile client.
 - `backend/`: Express API, Supabase migration, and API tests.
-- Admins manage the student directory. Student accounts use the campus feed,
-  events, schedule, notifications, and profile.
+- Admins manage students, announcements, events, and notification broadcasts.
+  Students can view campus content and only their own notifications and chatbot
+  history.
 - New registrations always create student accounts. Promote trusted admins
   directly in Supabase; the client cannot grant itself admin privileges.
 
@@ -24,7 +25,8 @@ commit `.env` files, Supabase service-role keys, or other credentials.
 1. Create a Supabase project and save its project URL, anon/publishable key, and
    service-role key.
 2. In **SQL Editor**, run
-   `backend/supabase/migrations/202612160001_initial_schema.sql`.
+   `backend/supabase/migrations/202612160001_initial_schema.sql`, then
+   `backend/supabase/migrations/202612170001_admin_content_and_chat_history.sql`.
 3. In **Authentication → Sign In / Providers → Email**, enable email/password.
    For immediate sign-in after registration, disable email confirmation. If you
    keep confirmation enabled, the API tells new users to confirm before logging
@@ -94,6 +96,12 @@ Override it with `--dart-define=API_BASE_URL=http://localhost:3000/api/v1`.
 - A new student can register, sign in, and update their profile.
 - Announcements and events load from Supabase; RSVP is limited to one per
   account and respects event capacity.
+- Admins can create, edit, and delete announcements and events and send,
+  update, or remove notification broadcasts. These write operations are
+  enforced by the API, not only hidden in the Flutter UI.
+- Regular users see only their own notifications and can mark them as read.
+  Chatbot history is scoped to the signed-in user; this schema/API stores
+  messages but does not provide a chatbot reply engine or chat UI.
 - Notifications and schedule are scoped to the signed-in account.
 - A student cannot access `/api/v1/students`; the first promoted admin can.
 

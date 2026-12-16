@@ -186,6 +186,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
                   const SizedBox(height: 32),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => context.push('/chatbot/history'),
+                      icon: const Icon(Icons.chat_bubble_outline),
+                      label: const Text('View chatbot history'),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   // Logout button
                   SizedBox(
                     width: double.infinity,

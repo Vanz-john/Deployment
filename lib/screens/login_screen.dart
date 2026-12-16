@@ -47,7 +47,7 @@ class _LoginScreenState extends State<LoginScreen> {
         _passwordController.text,
       );
       if (mounted) {
-        context.go(user['role'] == 'admin' ? '/students' : '/home');
+        context.go(user['role'] == 'admin' ? '/admin' : '/home');
       }
     } on AppException catch (e) {
       if (mounted) {

@@ -1,4 +1,5 @@
 import cors from 'cors';
+import { randomUUID } from 'node:crypto';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
@@ -14,6 +15,9 @@ class ApiError extends Error {
 
 const profileFields = 'id,name,email,role,student_id';
 const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const announcementFields = 'id,title,body,category,priority,is_pinned,expires_at,created_at';
+const eventFields = 'id,title,description,location,date,time_start,category,capacity,is_free,event_rsvps(count)';
+const notificationFields = 'id,title,message,type,is_read,read_at,created_at';
 
 function asyncRoute(handler) {
   return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
@@ -214,7 +218,7 @@ export function createApp({ authClient, adminClient, allowedOrigins } = {}) {
   router.get('/announcements', asyncRoute(async (req, res) => {
     let query = adminClient
       .from('announcements')
-      .select('id,title,body,category,priority,is_pinned,expires_at,created_at')
+      .select(announcementFields)
       .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
       .order('is_pinned', { ascending: false })
       .order('created_at', { ascending: false });
@@ -225,16 +229,129 @@ export function createApp({ authClient, adminClient, allowedOrigins } = {}) {
     res.json(data);
   }));
 
+  const announcementSchema = z.object({
+    title: z.string().trim().min(1).max(200),
+    body: z.string().trim().min(1).max(10000),
+    category: z.string().trim().min(1).max(100),
+    priority: z.enum(['low', 'medium', 'high']),
+    is_pinned: z.boolean(),
+    expires_at: z.string().datetime().nullable(),
+  });
+
+  router.post('/announcements', requireAdmin, asyncRoute(async (req, res) => {
+    const body = parse(announcementSchema, req.body);
+    const { data, error } = await adminClient
+      .from('announcements')
+      .insert({ ...body, created_by: req.user.id })
+      .select(announcementFields)
+      .single();
+    if (error) throw error;
+    res.status(201).json({ data });
+  }));
+
+  router.put('/announcements/:id', requireAdmin, asyncRoute(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) throw new ApiError(422, 'A valid announcement ID is required.');
+    const body = parse(announcementSchema, req.body);
+    const { data, error } = await adminClient
+      .from('announcements')
+      .update(body)
+      .eq('id', id)
+      .select(announcementFields)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) throw new ApiError(404, 'Announcement not found.');
+    res.json({ data });
+  }));
+
+  router.delete('/announcements/:id', requireAdmin, asyncRoute(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) throw new ApiError(422, 'A valid announcement ID is required.');
+    const { data, error } = await adminClient
+      .from('announcements')
+      .delete()
+      .eq('id', id)
+      .select('id')
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) throw new ApiError(404, 'Announcement not found.');
+    res.status(204).end();
+  }));
+
   router.get('/events', asyncRoute(async (req, res) => {
     let query = adminClient
       .from('events')
-      .select('id,title,description,location,date,time_start,category,capacity,is_free,event_rsvps(count)')
+      .select(eventFields)
       .order('date', { ascending: true })
       .order('time_start', { ascending: true });
     if (typeof req.query.category === 'string') query = query.eq('category', req.query.category);
     const { data, error } = await query;
     if (error) throw error;
     res.json(data.map(eventDto));
+  }));
+
+  const eventDateSchema = z.string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .refine((value) => {
+      const parsed = new Date(`${value}T00:00:00.000Z`);
+      return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
+    }, 'Enter a valid calendar date.');
+  const eventTimeSchema = z.string()
+    .regex(/^\d{2}:\d{2}$/)
+    .refine((value) => {
+      const [hours, minutes] = value.split(':').map(Number);
+      return hours <= 23 && minutes <= 59;
+    }, 'Enter a valid 24-hour time.');
+
+  const eventSchema = z.object({
+    title: z.string().trim().min(1).max(200),
+    description: z.string().trim().max(10000),
+    location: z.string().trim().min(1).max(200),
+    date: eventDateSchema,
+    time_start: eventTimeSchema,
+    category: z.string().trim().min(1).max(100),
+    capacity: z.number().int().min(1).max(100000),
+    is_free: z.boolean(),
+  });
+
+  router.post('/events', requireAdmin, asyncRoute(async (req, res) => {
+    const body = parse(eventSchema, req.body);
+    const { data, error } = await adminClient
+      .from('events')
+      .insert({ ...body, organizer_id: req.user.id })
+      .select(eventFields)
+      .single();
+    if (error) throw error;
+    res.status(201).json({ data: eventDto(data) });
+  }));
+
+  router.put('/events/:id', requireAdmin, asyncRoute(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) throw new ApiError(422, 'A valid event ID is required.');
+    const body = parse(eventSchema, req.body);
+    const { data, error } = await adminClient
+      .from('events')
+      .update(body)
+      .eq('id', id)
+      .select(eventFields)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) throw new ApiError(404, 'Event not found.');
+    res.json({ data: eventDto(data) });
+  }));
+
+  router.delete('/events/:id', requireAdmin, asyncRoute(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) throw new ApiError(422, 'A valid event ID is required.');
+    const { data, error } = await adminClient
+      .from('events')
+      .delete()
+      .eq('id', id)
+      .select('id')
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) throw new ApiError(404, 'Event not found.');
+    res.status(204).end();
   }));
 
   router.post('/events/:id/rsvp', asyncRoute(async (req, res) => {
@@ -292,7 +409,7 @@ export function createApp({ authClient, adminClient, allowedOrigins } = {}) {
   router.get('/notifications', asyncRoute(async (req, res) => {
     let query = adminClient
       .from('notifications')
-      .select('id,title,message,type,is_read,read_at,created_at')
+      .select(notificationFields)
       .eq('user_id', req.user.id)
       .order('created_at', { ascending: false });
     if (req.query.unread_only === 'true') query = query.eq('is_read', false);
@@ -327,6 +444,9 @@ export function createApp({ authClient, adminClient, allowedOrigins } = {}) {
   }));
 
   router.delete('/notifications/:id', asyncRoute(async (req, res) => {
+    if (req.profile.role !== 'admin') {
+      throw new ApiError(403, 'Administrator access is required.');
+    }
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id < 1) throw new ApiError(422, 'A valid notification ID is required.');
     const { data, error } = await adminClient
@@ -338,6 +458,121 @@ export function createApp({ authClient, adminClient, allowedOrigins } = {}) {
       .maybeSingle();
     if (error) throw error;
     if (!data) throw new ApiError(404, 'Notification not found.');
+    res.status(204).end();
+  }));
+
+  router.get('/admin/notifications', requireAdmin, asyncRoute(async (_req, res) => {
+    const { data, error } = await adminClient
+      .from('notifications')
+      .select('broadcast_id,title,message,type,created_at')
+      .not('broadcast_id', 'is', null)
+      .order('created_at', { ascending: false })
+      .limit(500);
+    if (error) throw error;
+    const broadcasts = new Map();
+    for (const notification of data) {
+      if (!broadcasts.has(notification.broadcast_id)) {
+        broadcasts.set(notification.broadcast_id, {
+          id: notification.broadcast_id,
+          title: notification.title,
+          message: notification.message,
+          type: notification.type,
+          created_at: notification.created_at,
+        });
+      }
+    }
+    res.json([...broadcasts.values()]);
+  }));
+
+  const broadcastNotificationSchema = z.object({
+    title: z.string().trim().min(1).max(200),
+    message: z.string().trim().min(1).max(10000),
+    type: z.string().trim().min(1).max(40),
+  });
+
+  router.post('/admin/notifications', requireAdmin, asyncRoute(async (req, res) => {
+    const body = parse(broadcastNotificationSchema, req.body);
+    const { data: profiles, error: profilesError } = await adminClient
+      .from('profiles')
+      .select('id');
+    if (profilesError) throw profilesError;
+    if (!profiles.length) throw new ApiError(409, 'There are no registered users to notify.');
+
+    const broadcastId = randomUUID();
+    const rows = profiles.map((profile) => ({
+      user_id: profile.id,
+      broadcast_id: broadcastId,
+      ...body,
+    }));
+    const { error } = await adminClient.from('notifications').insert(rows);
+    if (error) throw error;
+    res.status(201).json({
+      data: { id: broadcastId, ...body, recipient_count: rows.length },
+    });
+  }));
+
+  router.put('/admin/notifications/:id', requireAdmin, asyncRoute(async (req, res) => {
+    const body = parse(broadcastNotificationSchema, req.body);
+    const { data, error } = await adminClient
+      .from('notifications')
+      .update(body)
+      .eq('broadcast_id', req.params.id)
+      .select('broadcast_id');
+    if (error) throw error;
+    if (!data.length) throw new ApiError(404, 'Notification broadcast not found.');
+    res.json({ data: { id: req.params.id, ...body } });
+  }));
+
+  router.delete('/admin/notifications/:id', requireAdmin, asyncRoute(async (req, res) => {
+    const { data, error } = await adminClient
+      .from('notifications')
+      .delete()
+      .eq('broadcast_id', req.params.id)
+      .select('broadcast_id');
+    if (error) throw error;
+    if (!data.length) throw new ApiError(404, 'Notification broadcast not found.');
+    res.status(204).end();
+  }));
+
+  router.get('/chatbot/messages', asyncRoute(async (req, res) => {
+    const { data, error } = await adminClient
+      .from('chatbot_messages')
+      .select('id,message,response,conversation_id,tokens_used,created_at')
+      .eq('user_id', req.user.id)
+      .order('created_at', { ascending: true })
+      .limit(500);
+    if (error) throw error;
+    res.json(data);
+  }));
+
+  router.post('/chatbot/messages', asyncRoute(async (req, res) => {
+    const body = parse(z.object({
+      message: z.string().trim().min(1).max(10000),
+      response: z.string().max(10000).nullable().optional(),
+      conversation_id: z.string().max(120).nullable().optional(),
+      tokens_used: z.number().int().nonnegative().nullable().optional(),
+    }), req.body);
+    const { data, error } = await adminClient
+      .from('chatbot_messages')
+      .insert({ ...body, user_id: req.user.id })
+      .select('id,message,response,conversation_id,tokens_used,created_at')
+      .single();
+    if (error) throw error;
+    res.status(201).json({ data });
+  }));
+
+  router.delete('/chatbot/messages/:id', asyncRoute(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) throw new ApiError(422, 'A valid chatbot message ID is required.');
+    const { data, error } = await adminClient
+      .from('chatbot_messages')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', req.user.id)
+      .select('id')
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) throw new ApiError(404, 'Chatbot message not found.');
     res.status(204).end();
   }));
 
